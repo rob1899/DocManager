@@ -2,7 +2,7 @@
 import threading
 from datetime import date, datetime, timezone
 
-from . import backup, db, ocr_worker, scanner, settings
+from . import backup, console, db, ocr_worker, scanner, settings
 
 _lock = threading.Lock()
 _status = {"running": False, "trigger": None, "started_at": None,
@@ -31,6 +31,7 @@ def scan_all(conn, source_ids=None) -> dict:
         except (OSError, ValueError) as exc:
             conn.rollback()
             results[src["name"]] = {"error": str(exc)}
+            console.info("SCAN", f"ERROR    {src['name']}: {exc}")
     return results
 
 
@@ -53,6 +54,7 @@ def _execute(db_path, trigger, source_ids=None) -> None:
             conn.close()
     except Exception as exc:  # keep the app alive whatever goes wrong in a background scan
         _status["error"] = f"{type(exc).__name__}: {exc}"
+        console.info("SCAN", f"ERROR    {_status['error']}")
     finally:
         _status.update(running=False, finished_at=_now())
         _lock.release()
@@ -61,6 +63,7 @@ def _execute(db_path, trigger, source_ids=None) -> None:
             backup.run_backup(db_path)
         except Exception as exc:  # a failed backup must never block OCR or crash the app
             _status["backup_error"] = f"{type(exc).__name__}: {exc}"
+            console.info("BACKUP", f"ERROR    {_status['backup_error']}")
     if auto_ocr:  # new and changed documents are OCRed right after the scan
         ocr_worker.start(db_path)
 

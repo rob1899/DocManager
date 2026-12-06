@@ -5,7 +5,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from . import db, settings
+from . import console, db, settings
 
 PREFIX, SUFFIX = "docmanager-", ".db"
 
@@ -65,6 +65,10 @@ def run_backup(db_path=None) -> dict:
             result["pruned"] += _prune(Path(mirror), keep)
         except OSError as exc:
             result["errors"].append(f"Mirror folder: {exc}")
+    for f in result["files"]:
+        console.info("BACKUP", f"written  {f}")
+    for e in result["errors"]:
+        console.info("BACKUP", f"WARNING  {e}")
     conn = db.open_conn(db_path)
     try:
         settings.set_value(conn, "backup.last", f"{result['at']} ({len(result['files'])} copies)"

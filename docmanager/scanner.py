@@ -4,7 +4,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import autotags, fts, settings
+from . import autotags, console, fts, settings
 
 # Windows attributes of cloud placeholders (OneDrive / Drive "files on demand"): reading such a
 # file downloads it, so they are recorded without a content hash.
@@ -74,6 +74,7 @@ def scan_local_source(conn, source_id: int) -> dict:
     known = {r["path"]: r for r in conn.execute(
         "SELECT * FROM documents WHERE source_id = ?", (source_id,))}
     seen, new_files = set(), []
+    console.info("SCAN", f"start    {root}")
 
     for fp in _walk(root, settings.get(conn, "scan.extensions")):
         path = str(fp)
@@ -89,10 +90,12 @@ def scan_local_source(conn, source_id: int) -> dict:
                 "ocr_status='pending', status='active' WHERE id=?",
                 (st.st_size, modified, _hash_unless_placeholder(fp, st), rec["id"]))
             stats["changed"] += 1
+            console.info("SCAN", f"changed  {fp.name}")
         else:
             if rec["status"] == "deleted":
                 conn.execute("UPDATE documents SET status='active' WHERE id=?", (rec["id"],))
                 stats["restored"] += 1
+                console.info("SCAN", f"restored {fp.name}")
             if rec["content_hash"] is None and not is_cloud_placeholder(st):
                 conn.execute("UPDATE documents SET content_hash=? WHERE id=?",
                              (sha256_file(fp), rec["id"]))  # file became local: fill the hash
@@ -116,6 +119,7 @@ def scan_local_source(conn, source_id: int) -> dict:
             autotags.apply_location_tags(conn, rec["id"], path, roots, loc_color)
             vanished = [v for v in vanished if v["id"] != rec["id"]]
             stats["moved"] += 1
+            console.info("SCAN", f"moved    {fp.name}  <- {rec['path']}")
             continue
         modified = _iso(st.st_mtime)
         doc_id = conn.execute(
@@ -127,15 +131,18 @@ def scan_local_source(conn, source_id: int) -> dict:
         autotags.apply_fileyear(conn, doc_id, modified)
         autotags.apply_location_tags(conn, doc_id, path, roots, loc_color)
         stats["new"] += 1
+        console.info("SCAN", f"new      {fp.name}")
         if stats["new"] % COMMIT_EVERY == 0:
             conn.commit()  # show progress in the UI and keep it if the scan is interrupted
 
     for rec in vanished:
         conn.execute("UPDATE documents SET status='deleted' WHERE id=?", (rec["id"],))
         stats["deleted"] += 1
+        console.info("SCAN", f"deleted  {rec['name']}")
 
     autotags.backfill_locations(conn, source_id, roots, loc_color)
     conn.execute("UPDATE sources SET last_scan_at=? WHERE id=?", (now_iso(), source_id))
     conn.commit()
+    console.info("SCAN", "done     " + ", ".join(f"{v} {k}" for k, v in stats.items()))
     return stats
 

@@ -3,7 +3,7 @@ import os
 import threading
 from datetime import datetime, timezone
 
-from . import db, fts, ocr, scanner, settings
+from . import console, db, fts, ocr, scanner, settings
 
 _lock = threading.Lock()
 _stop = threading.Event()
@@ -37,19 +37,23 @@ def store(conn, doc_id, expected_modified, name, status, note, text, has_layer) 
 
 
 def _process(conn, cfg, row) -> None:
-    doc_id, path = row["id"], row["path"]
+    doc_id, path, name = row["id"], row["path"], row["name"]
     try:
         if not os.path.isfile(path):
-            store(conn, doc_id, row["modified_at"], row["name"], "failed", "file not found", None, None)
+            store(conn, doc_id, row["modified_at"], name, "failed", "file not found", None, None)
             _status["failed"] += 1
+            console.info("OCR", f"FAILED   {name}: file not found")
             return
         if not cfg.download_placeholders and scanner.is_cloud_placeholder(os.stat(path)):
             _status["left_cloud"] += 1  # stays pending until the file is available offline
+            console.info("OCR", f"cloud    {name} (not available offline, left pending)")
             return
+        console.info("OCR", f"working  {name}")
         res = ocr.extract(path, cfg, _stop)
-        if store(conn, doc_id, row["modified_at"], row["name"], res.status, res.note,
+        if store(conn, doc_id, row["modified_at"], name, res.status, res.note,
                  res.text, res.has_text_layer):
             _status["ocr_done" if res.status == "done" else "skipped"] += 1
+            console.info("OCR", f"{res.status:<8} {name}" + (f"  ({res.note})" if res.note else ""))
     except ocr.Stopped:
         raise
     except ocr.OcrUnavailable as exc:
@@ -57,11 +61,13 @@ def _process(conn, cfg, row) -> None:
         # with a text layer or plain text further down the queue do not need Tesseract.
         _status["error"] = str(exc)
         _status["waiting_for_tesseract"] += 1
+        console.info("OCR", f"waiting  {name}: {exc}")
     except Exception as exc:  # one broken file must not stop the queue
         conn.rollback()
         note = f"{type(exc).__name__}: {exc}"
-        store(conn, doc_id, row["modified_at"], row["name"], "failed", note, None, None)
+        store(conn, doc_id, row["modified_at"], name, "failed", note, None, None)
         _status["failed"] += 1
+        console.info("OCR", f"FAILED   {name}: {note}")
 
 
 def _run(db_path) -> None:
@@ -93,6 +99,8 @@ def _run(db_path) -> None:
     except Exception as exc:
         _status["error"] = f"{type(exc).__name__}: {exc}"
     finally:
+        console.info("OCR", "finished " + ", ".join(
+            f"{_status[k]} {k}" for k in ("processed", "ocr_done", "skipped", "failed")))
         _status.update(running=False, current=None, finished_at=_now(), stopping=False)
         _lock.release()
 
