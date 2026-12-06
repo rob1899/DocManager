@@ -1,8 +1,10 @@
+import json
 import sqlite3
 from pathlib import Path
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "docmanager.db"
-SCHEMA_VERSION = 2  # 1: tags.kind allows 'location'; 2: fts rowid = document id, ocr_note/ocr_at
+SCHEMA_VERSION = 3  # 1: tags.kind allows 'location'; 2: fts rowid = document id, ocr_note/ocr_at;
+#                     3: location labels OneDrive/GoogleDrive abbreviated to OD/GD
 
 FTS_DDL = """CREATE VIRTUAL TABLE {name} USING fts5(
     doc_id UNINDEXED, name, text, tokenize = 'unicode61 remove_diacritics 2'
@@ -119,7 +121,34 @@ def _migrate(conn: sqlite3.Connection) -> None:
         _migrate_v1(conn)
     if version < 2:
         _migrate_v2(conn)
+    if version < 3:
+        _migrate_v3(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    conn.commit()
+
+
+_LABEL_ABBREVIATIONS = {"OneDrive": "OD", "GoogleDrive": "GD"}
+
+
+def _migrate_v3(conn: sqlite3.Connection) -> None:
+    """Abbreviate the location labels OneDrive -> OD and GoogleDrive -> GD.
+
+    Renames the saved labels and the existing location tags in place, so every document keeps
+    its tags (a rescan would otherwise create a second, parallel tag tree)."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'location.roots'").fetchone()
+    if row:
+        roots = json.loads(row["value"])
+        for r in roots:
+            r["label"] = _LABEL_ABBREVIATIONS.get(r.get("label"), r.get("label"))
+        conn.execute("UPDATE settings SET value = ? WHERE key = 'location.roots'", (json.dumps(roots),))
+    for old, new in _LABEL_ABBREVIATIONS.items():
+        exists = conn.execute("SELECT 1 FROM tags WHERE name = ? COLLATE NOCASE", (new,)).fetchone()
+        if exists:
+            continue  # an 'OD' / 'GD' tree already exists: do not merge automatically
+        conn.execute(
+            "UPDATE tags SET name = :new || substr(name, :cut) WHERE kind = 'location' "
+            "AND (name = :old COLLATE NOCASE OR substr(name, 1, :cut) = :prefix COLLATE NOCASE)",
+            {"new": new, "old": old, "cut": len(old) + 1, "prefix": old + ":"})
     conn.commit()
 
 

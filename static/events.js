@@ -24,7 +24,7 @@ function setLogic(l) {
 }
 $("logic-and").onclick = () => { setLogic("and"); loadDocuments(); };
 $("logic-or").onclick = () => { setLogic("or"); loadDocuments(); };
-$("clear-tags").onclick = () => { state.tagIds.clear(); renderTagTree(); loadDocuments(); };
+$("clear-tags").onclick = () => { state.tagIds.clear(); state.selected.clear(); renderTagTree(); loadDocuments(); };
 $("since").onchange = (e) => { state.since = Number(e.target.value); loadDocuments(); };
 $("sort").onchange = (e) => { state.sort = e.target.value; loadDocuments(); };
 $("sort-dir").onclick = () => {
@@ -48,6 +48,7 @@ async function batchAdd() {
       body: { document_ids: [...state.selected], name } });
     setStatus(`${r.created ? "Created tag and tagged" : "Tagged"} ${r.documents} documents with "${name}"`);
     $("batch-tag").value = "";
+    state.selected.clear();  // the tag was applied: start the next batch from scratch
     await refreshAll();
   } catch (e) { setStatus("Error: " + e.message); }
 }
@@ -63,6 +64,7 @@ async function batchRemove() {
       body: { document_ids: [...state.selected], remove: [tag.id] } });
     setStatus(`Removed "${tag.name}" from ${r.removed} documents`);
     $("batch-tag").value = "";
+    state.selected.clear();
     await refreshAll();
   } catch (e) { setStatus("Error: " + e.message); }
 }

@@ -16,6 +16,21 @@ function buildTree(tags) {
   return root;
 }
 
+// Toggle a tag in the filter. A document lives in exactly one folder, so only one hierarchical
+// location tag can be active: choosing another one switches instead of adding.
+// Any change of the filter also clears the document selection (the list changes underneath it).
+function toggleFilterTag(tag) {
+  if (state.tagIds.has(tag.id)) {
+    state.tagIds.delete(tag.id);
+  } else {
+    if (tag.kind === "location") {
+      for (const t of state.tags) if (t.kind === "location") state.tagIds.delete(t.id);
+    }
+    state.tagIds.add(tag.id);
+  }
+  state.selected.clear();
+}
+
 function nodeMatches(node, q) {
   if (node.full.toLowerCase().includes(q)) return true;
   for (const c of node.children.values()) if (nodeMatches(c, q)) return true;
@@ -50,7 +65,7 @@ function renderNode(node, depth, q, out) {
       renderTagTree();
       return;
     }
-    state.tagIds.has(node.tag.id) ? state.tagIds.delete(node.tag.id) : state.tagIds.add(node.tag.id);
+    toggleFilterTag(node.tag);
     if (hasKids) state.expanded.add(node.full);  // selecting a parent reveals its sub-tags
     renderTagTree();
     loadDocuments();
@@ -67,7 +82,7 @@ function renderTagTree() {
   const q = state.tagQuery.trim().toLowerCase();
   const sel = $("tag-selected");
   sel.replaceChildren(...state.tags.filter((t) => state.tagIds.has(t.id)).map((t) =>
-    chip(t, () => { state.tagIds.delete(t.id); renderTagTree(); loadDocuments(); })));
+    chip(t, () => { state.tagIds.delete(t.id); state.selected.clear(); renderTagTree(); loadDocuments(); })));
   const box = $("tag-tree");
   box.replaceChildren();
   if (!state.tags.length) box.append(el("span", { className: "badge", textContent: "No tags yet" }));

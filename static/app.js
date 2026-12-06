@@ -33,9 +33,21 @@ function el(tag, props = {}, ...children) {
   return e;
 }
 
+// Text color (white or near-black) with the better WCAG contrast against a #rrggbb background.
+function textOn(hex) {
+  const lin = (i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  const DARK_LUM = 0.01;  // luminance of #111827
+  return (1.05 / (lum + 0.05) >= (lum + 0.05) / (DARK_LUM + 0.05)) ? "#ffffff" : "#111827";
+}
+
 function chip(tag, onRemove) {
   const c = el("span", { className: "chip", title: tag.name });
   c.style.background = tag.color;
+  c.style.color = textOn(tag.color);
   c.append(tag.name);
   if (onRemove) {
     c.append(el("span", { className: "x", textContent: "×", title: "Remove from filter",

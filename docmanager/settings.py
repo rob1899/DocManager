@@ -19,13 +19,15 @@ def _default_pdf_viewer() -> str:
 
 
 def _default_location_roots() -> list:
-    """Detect locally mirrored cloud folders: OneDrive (env vars) and Google Drive ('My Drive')."""
+    """Detect locally mirrored cloud folders: OneDrive (env vars) and Google Drive ('My Drive').
+
+    The labels are abbreviated (OD, GD) to keep the location tags short."""
     roots, seen = [], set()
     for var in ("OneDriveCommercial", "OneDriveConsumer", "OneDrive"):
         path = os.environ.get(var)
         if path and path.lower() not in seen:
             seen.add(path.lower())
-            roots.append({"label": "OneDrive", "path": path})
+            roots.append({"label": "OD", "path": path})
     try:
         drives = os.listdrives()
     except (AttributeError, OSError):
@@ -33,7 +35,7 @@ def _default_location_roots() -> list:
     for drive in drives:
         path = os.path.join(drive, "My Drive")
         if os.path.isdir(path):
-            roots.append({"label": "GoogleDrive", "path": path})
+            roots.append({"label": "GD", "path": path})
     return roots
 
 
