@@ -65,9 +65,11 @@ function snippetNode(text) {
 }
 
 let loadSeq = 0;
-async function loadDocuments(append = false) {
+// keep=true: silent refresh for live updates; reloads everything shown so far (incl. "Load more" pages).
+async function loadDocuments(append = false, keep = false) {
   const seq = ++loadSeq;
-  const p = new URLSearchParams({ q: state.q, logic: state.logic, limit: PAGE,
+  const p = new URLSearchParams({ q: state.q, logic: state.logic,
+                                  limit: keep ? Math.max(PAGE, state.items.length) : PAGE,
                                   offset: append ? state.items.length : 0,
                                   sort: state.sort, desc: state.desc });
   if (state.tagIds.size) p.set("tag_ids", [...state.tagIds].join(","));
@@ -105,6 +107,7 @@ async function pollScan(initial = false) {
   if (polling) return;
   polling = true;
   $("scan").disabled = true;
+  let ticks = 0;
   try {
     for (;;) {
       const s = await api("/api/scan/status");
@@ -117,8 +120,9 @@ async function pollScan(initial = false) {
         await refreshAll();
         break;
       }
-      setStatus(`${s.trigger === "auto" ? "Daily scan" : "Scan"} running…`);
+      setStatus(`${s.trigger === "auto" ? "Daily scan" : "Scan"} running… (new files appear as they are indexed)`);
       await new Promise((r) => setTimeout(r, 1000));
+      if (++ticks % 3 === 0) await Promise.all([loadTags(), loadDocuments(false, true)]);  // live update
     }
   } catch (e) { setStatus("Error: " + e.message); }
   polling = false;

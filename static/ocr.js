@@ -3,6 +3,7 @@
 
 let ocrTimer = null;
 let ocrWasRunning = false;
+let ocrLastProcessed = -1;
 
 function renderOcr(s) {
   const c = s.counts;
@@ -28,7 +29,9 @@ async function refreshOcr() {
   try {
     const s = await api("/api/ocr/status");
     renderOcr(s);
-    if (ocrWasRunning && !s.running) await loadDocuments();  // run finished: show new badges
+    // live: show new OCR badges / snippets while the worker runs, and once more when it finishes
+    if (s.running ? s.processed !== ocrLastProcessed : ocrWasRunning) await loadDocuments(false, true);
+    ocrLastProcessed = s.running ? s.processed : -1;
     ocrWasRunning = s.running;
     clearTimeout(ocrTimer);
     ocrTimer = setTimeout(refreshOcr, s.running ? 2000 : 15000);

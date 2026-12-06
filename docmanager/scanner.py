@@ -11,6 +11,9 @@ from . import autotags, fts, settings
 _PLACEHOLDER = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
 
 
+COMMIT_EVERY = 100  # new files per commit; deletions are only decided after the full walk
+
+
 def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(timespec="seconds")
 
@@ -124,6 +127,8 @@ def scan_local_source(conn, source_id: int) -> dict:
         autotags.apply_fileyear(conn, doc_id, modified)
         autotags.apply_location_tags(conn, doc_id, path, roots, loc_color)
         stats["new"] += 1
+        if stats["new"] % COMMIT_EVERY == 0:
+            conn.commit()  # show progress in the UI and keep it if the scan is interrupted
 
     for rec in vanished:
         conn.execute("UPDATE documents SET status='deleted' WHERE id=?", (rec["id"],))
