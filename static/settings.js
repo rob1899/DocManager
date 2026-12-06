@@ -92,6 +92,8 @@ function fillSettingsForm() {
   $("set-backup-local").value = s["backup.local_dir"];
   $("set-backup-gdrive").value = s["backup.gdrive_folder"];
   $("set-retention").value = s["backup.retention"];
+  $("set-backup-auto").checked = !!s["backup.auto_after_scan"];
+  $("backup-msg").textContent = s["backup.last"] ? "Last backup: " + s["backup.last"] : "No backup yet";
   $("set-theme").value = s["ui.theme"];
   $("set-fileyear-color").value = s["tags.fileyear_color"];
   $("set-docyear-color").value = s["tags.docyear_color"];
@@ -119,6 +121,7 @@ function collectSettings() {
     "backup.local_dir": $("set-backup-local").value.trim(),
     "backup.gdrive_folder": $("set-backup-gdrive").value.trim(),
     "backup.retention": Math.max(1, parseInt($("set-retention").value, 10) || 7),
+    "backup.auto_after_scan": $("set-backup-auto").checked,
     "ui.theme": $("set-theme").value,
     "tags.fileyear_color": $("set-fileyear-color").value,
     "tags.docyear_color": $("set-docyear-color").value,

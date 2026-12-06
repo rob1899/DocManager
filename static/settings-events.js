@@ -13,6 +13,21 @@ $("open-settings").onclick = async () => {
 
 $("root-add").onclick = () => addRootRow();
 
+// Saves the form first so the backup uses the folders currently typed in.
+$("backup-now").onclick = async () => {
+  $("backup-now").disabled = true;
+  $("backup-msg").textContent = "Backing up…";
+  try {
+    state.settings = await api("/api/settings", { method: "PUT", body: collectSettings() });
+    const r = await api("/api/backup/run", { method: "POST" });
+    state.settings = await api("/api/settings");
+    $("backup-msg").textContent = `Done: ${r.files.length} cop${r.files.length === 1 ? "y" : "ies"} written` +
+      (r.errors.length ? " - " + r.errors.join("; ") : "");
+    $("backup-msg").title = r.files.join("\n");
+  } catch (e) { $("backup-msg").textContent = "Error: " + e.message; }
+  $("backup-now").disabled = false;
+};
+
 $("save-settings").onclick = async () => {
   $("save-settings").disabled = true;
   try {

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import autotags, db, ocr_worker, scan_service, settings
+from . import autotags, backup, db, ocr_worker, scan_service, settings
 from .deps import DB_PATH, get_conn
 from .routes_docs import router as docs_router
 from .routes_fs import router as fs_router
@@ -109,6 +109,14 @@ def add_source(src: SourceIn, conn=Depends(get_conn)):
         (src.type, src.name, src.root, int(src.enabled)))
     conn.commit()
     return {"id": cur.lastrowid}
+
+
+@app.post("/api/backup/run")
+def backup_now():
+    try:
+        return backup.run_backup(DB_PATH)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, f"Backup failed: {exc}")
 
 
 @app.post("/api/sources/bulk")

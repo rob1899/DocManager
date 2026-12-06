@@ -2,11 +2,11 @@
 import threading
 from datetime import date, datetime, timezone
 
-from . import db, ocr_worker, scanner, settings
+from . import backup, db, ocr_worker, scanner, settings
 
 _lock = threading.Lock()
 _status = {"running": False, "trigger": None, "started_at": None,
-           "finished_at": None, "results": None, "error": None}
+           "finished_at": None, "results": None, "error": None, "backup_error": None}
 
 
 def get_status() -> dict:
@@ -41,13 +41,14 @@ def _now() -> str:
 def _execute(db_path, trigger, source_ids=None) -> None:
     """Run a scan. The caller must hold _lock; it is released here."""
     _status.update(running=True, trigger=trigger, started_at=_now(),
-                   finished_at=None, results=None, error=None)
-    auto_ocr = False
+                   finished_at=None, results=None, error=None, backup_error=None)
+    auto_ocr = auto_backup = False
     try:
         conn = db.open_conn(db_path)
         try:
             _status["results"] = scan_all(conn, source_ids)
             auto_ocr = settings.get(conn, "ocr.auto_after_scan")
+            auto_backup = trigger == "auto" and settings.get(conn, "backup.auto_after_scan")
         finally:
             conn.close()
     except Exception as exc:  # keep the app alive whatever goes wrong in a background scan
@@ -55,6 +56,11 @@ def _execute(db_path, trigger, source_ids=None) -> None:
     finally:
         _status.update(running=False, finished_at=_now())
         _lock.release()
+    if auto_backup and _status["error"] is None:  # daily backup of the freshly scanned state
+        try:
+            backup.run_backup(db_path)
+        except Exception as exc:  # a failed backup must never block OCR or crash the app
+            _status["backup_error"] = f"{type(exc).__name__}: {exc}"
     if auto_ocr:  # new and changed documents are OCRed right after the scan
         ocr_worker.start(db_path)
 

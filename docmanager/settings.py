@@ -63,6 +63,8 @@ DEFAULTS = {
     "backup.local_dir": "",
     "backup.gdrive_folder": "",
     "backup.retention": 7,
+    "backup.auto_after_scan": True,
+    "backup.last": "",
     "ui.theme": "dark",
 }
 
@@ -86,7 +88,7 @@ def validate(key, value) -> None:
             and isinstance(r.get("path"), str) and r["path"].strip() for r in value)
         if not ok:
             raise ValueError("location.roots must be a list of {label, path} entries")
-    if key in ("scan.auto_daily", "ocr.enabled", "ocr.auto_after_scan",
+    if key in ("scan.auto_daily", "ocr.enabled", "ocr.auto_after_scan", "backup.auto_after_scan",
                "ocr.download_placeholders") and not isinstance(value, bool):
         raise ValueError(f"{key} must be true or false")
     if key in ("scan.extensions", "ocr.languages") and not _is_str_list(value):

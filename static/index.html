@@ -130,6 +130,9 @@
       <label>Local backup folder <input id="set-backup-local" class="full"></label>
       <label>Google Drive backup folder <input id="set-backup-gdrive" class="full"></label>
       <label>Keep last N backups <input type="number" min="1" id="set-retention"></label>
+      <label class="inline"><input type="checkbox" id="set-backup-auto"> Back up the database automatically after the daily scan</label>
+      <span class="hint">Empty local folder = a "backups" folder next to the database. The Google Drive folder is an optional second copy.</span>
+      <div class="row"><button id="backup-now" class="ghost">Back up now</button><span id="backup-msg" class="hint"></span></div>
     </fieldset>
     <fieldset><legend>Appearance</legend>
       <label>Theme <select id="set-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
