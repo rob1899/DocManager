@@ -44,11 +44,21 @@ function textOn(hex) {
   return (1.05 / (lum + 0.05) >= (lum + 0.05) / (DARK_LUM + 0.05)) ? "#ffffff" : "#111827";
 }
 
+// Short text shown on a chip; the full name stays available as tooltip.
+//   fileyear:2024 / docyear:2024      -> 2024
+//   OD:Ramiere 7:Rechnungen:2024      -> OD…2024   (root label + last folder, only if > 2 levels)
+function shortTagName(tag) {
+  const parts = tag.name.split(":");
+  if (tag.kind === "fileyear" || tag.kind === "docyear") return parts[parts.length - 1];
+  if (tag.kind === "location" && parts.length > 2) return parts[0] + "…" + parts[parts.length - 1];
+  return tag.name;
+}
+
 function chip(tag, onRemove) {
   const c = el("span", { className: "chip", title: tag.name });
   c.style.background = tag.color;
   c.style.color = textOn(tag.color);
-  c.append(tag.name);
+  c.append(shortTagName(tag));
   if (onRemove) {
     c.append(el("span", { className: "x", textContent: "×", title: "Remove from filter",
                           onclick: (e) => { e.stopPropagation(); onRemove(); } }));
