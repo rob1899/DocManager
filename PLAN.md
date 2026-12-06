@@ -39,10 +39,10 @@ Scanning paths, scan schedule, tags (create/rename/delete/recolor/order), defaul
 Discovery and sync, duplicate review tab, tags and batch tagging, search (FTS5 BM25 + tag filters), preview pane (PDF.js/images), Recently added tab, OCR pipeline, backups.
 
 ## 7. Phases
-1. Core: scaffold, schema + FTS5, settings store, local scanning, move/delete tracking. **(in progress)**
-2. Tags and search: tag CRUD with colors, batch tagging, keyword search, AND/OR filters, preview, Recently added.
-3. Google Drive: OAuth, change-based sync, cloud move/delete handling.
-4. OCR: queue, Tesseract, text-layer check, status UI, setup check.
+1. Core: scaffold, schema + FTS5, settings store, local scanning, move/delete tracking. **(done)**
+2. Tags and search: tag CRUD with colors, batch tagging, keyword search, AND/OR filters, Recently added, hierarchical tags, location tags, external PDF viewer, daily auto scan. **(done)**
+3. ~~Google Drive / OneDrive via OAuth~~ **dropped**: both clouds are scanned through their local mirror folders.
+4. OCR: background worker, Tesseract (DE/FR/EN), per-page text-layer check, Office/text extraction, status UI. **(done)**
 5. Duplicates and dates: candidates, review tab, document-date extraction.
 6. Backups and settings polish.
 7. OneDrive (needs Azure app registration).

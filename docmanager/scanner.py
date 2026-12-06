@@ -1,10 +1,14 @@
-import hashlib
+﻿import hashlib
 import mimetypes
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import settings
+from . import autotags, fts, settings
+
+# Windows attributes of cloud placeholders (OneDrive / Drive "files on demand"): reading such a
+# file downloads it, so they are recorded without a content hash.
+_PLACEHOLDER = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
 
 
 def _iso(ts: float) -> str:
@@ -23,52 +27,50 @@ def sha256_file(path, chunk=1024 * 1024) -> str:
     return h.hexdigest()
 
 
-def ensure_tag(conn, name, kind="user", color=None) -> int:
-    row = conn.execute("SELECT id FROM tags WHERE name = ?", (name,)).fetchone()
-    if row:
-        return row["id"]
-    if color is None:
-        color = settings.get(conn, "tags.fileyear_color") if kind == "fileyear" else "#6b7280"
-    return conn.execute(
-        "INSERT INTO tags(name, color, kind) VALUES(?, ?, ?)", (name, color, kind)
-    ).lastrowid
+def is_cloud_placeholder(st) -> bool:
+    return bool(getattr(st, "st_file_attributes", 0) & _PLACEHOLDER)
 
 
-def _index_name(conn, doc_id, name):
-    conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc_id,))
-    conn.execute("INSERT INTO documents_fts(doc_id, name, text) VALUES(?, ?, '')", (doc_id, name))
+def _hash_unless_placeholder(fp, st):
+    return None if is_cloud_placeholder(st) else sha256_file(fp)
 
 
-def _apply_fileyear(conn, doc_id, modified_iso):
-    tag_id = ensure_tag(conn, f"fileyear:{modified_iso[:4]}", kind="fileyear")
-    conn.execute(
-        "INSERT OR IGNORE INTO document_tags(document_id, tag_id, origin) VALUES(?, ?, 'auto')",
-        (doc_id, tag_id),
-    )
+def _raise(err):
+    raise err
 
 
 def _walk(root: Path, extensions):
+    """Yield matching files. Any unreadable folder aborts the scan, so that files in it are
+    never mistaken for deleted ones."""
     exts = {e.lower() for e in extensions}
-    for dirpath, _dirs, files in os.walk(root):
+    for dirpath, _dirs, files in os.walk(root, onerror=_raise):
         for fname in files:
             if Path(fname).suffix.lower() in exts:
                 yield Path(dirpath) / fname
 
 
+def _move_key(content_hash, name, size):
+    if content_hash:
+        return ("hash", content_hash, size)
+    return ("name", name.lower(), size)  # unhashed placeholders: match on name and size
+
+
 def scan_local_source(conn, source_id: int) -> dict:
     """Scan a local source. Detects new, changed, moved and deleted files."""
-    src = conn.execute("SELECT * FROM sources WHERE id = ? AND type = 'local'", (source_id,)).fetchone()
+    src = conn.execute("SELECT * FROM sources WHERE id = ? AND type = 'local'",
+                       (source_id,)).fetchone()
     if src is None:
         raise ValueError(f"No local source with id {source_id}")
     root = Path(src["root"])
-    stats = {"new": 0, "changed": 0, "moved": 0, "deleted": 0, "restored": 0}
     if not root.is_dir():
         raise FileNotFoundError(f"Source root not found: {root}")
+    stats = {"new": 0, "changed": 0, "moved": 0, "deleted": 0, "restored": 0}
+    roots = settings.get(conn, "location.roots")
+    loc_color = settings.get(conn, "tags.location_color")
 
     known = {r["path"]: r for r in conn.execute(
         "SELECT * FROM documents WHERE source_id = ?", (source_id,))}
-    seen = set()
-    new_files = []
+    seen, new_files = set(), []
 
     for fp in _walk(root, settings.get(conn, "scan.extensions")):
         path = str(fp)
@@ -78,58 +80,57 @@ def scan_local_source(conn, source_id: int) -> dict:
         rec = known.get(path)
         if rec is None:
             new_files.append((path, fp, st))
-            continue
-        if rec["size"] != st.st_size or rec["modified_at"] != modified:
+        elif rec["size"] != st.st_size or rec["modified_at"] != modified:
             conn.execute(
                 "UPDATE documents SET size=?, modified_at=?, content_hash=?, "
                 "ocr_status='pending', status='active' WHERE id=?",
-                (st.st_size, modified, sha256_file(fp), rec["id"]))
+                (st.st_size, modified, _hash_unless_placeholder(fp, st), rec["id"]))
             stats["changed"] += 1
-        elif rec["status"] == "deleted":
-            conn.execute("UPDATE documents SET status='active' WHERE id=?", (rec["id"],))
-            stats["restored"] += 1
+        else:
+            if rec["status"] == "deleted":
+                conn.execute("UPDATE documents SET status='active' WHERE id=?", (rec["id"],))
+                stats["restored"] += 1
+            if rec["content_hash"] is None and not is_cloud_placeholder(st):
+                conn.execute("UPDATE documents SET content_hash=? WHERE id=?",
+                             (sha256_file(fp), rec["id"]))  # file became local: fill the hash
 
-    # Active records whose file vanished: candidates for "moved" or "deleted".
+    # Active records whose file vanished are candidates for "moved" or "deleted".
     vanished = [r for p, r in known.items() if p not in seen and r["status"] == "active"]
     by_key = {}
     for r in vanished:
-        by_key.setdefault((r["content_hash"], r["size"]), []).append(r)
+        by_key.setdefault(_move_key(r["content_hash"], r["name"], r["size"]), []).append(r)
 
     for path, fp, st in new_files:
-        digest = sha256_file(fp)
-        candidates = by_key.get((digest, st.st_size))
+        digest = _hash_unless_placeholder(fp, st)
+        candidates = by_key.get(_move_key(digest, fp.name, st.st_size))
         if candidates:
             rec = candidates.pop(0)
             conn.execute(
-                "UPDATE documents SET path=?, name=?, modified_at=?, status='active' WHERE id=?",
-                (path, fp.name, _iso(st.st_mtime), rec["id"]))
-            _index_name_only(conn, rec["id"], fp.name)
+                "UPDATE documents SET path=?, name=?, modified_at=?, content_hash=?, "
+                "status='active' WHERE id=?",
+                (path, fp.name, _iso(st.st_mtime), digest or rec["content_hash"], rec["id"]))
+            fts.set_text(conn, rec["id"], fp.name)
+            autotags.apply_location_tags(conn, rec["id"], path, roots, loc_color)
             vanished = [v for v in vanished if v["id"] != rec["id"]]
             stats["moved"] += 1
             continue
         modified = _iso(st.st_mtime)
-        created = _iso(st.st_ctime)
         doc_id = conn.execute(
             "INSERT INTO documents(source_id, path, name, size, mime, content_hash, "
             "created_at, modified_at, first_seen_at) VALUES(?,?,?,?,?,?,?,?,?)",
             (source_id, path, fp.name, st.st_size, mimetypes.guess_type(fp.name)[0],
-             digest, created, modified, now_iso())).lastrowid
-        _index_name(conn, doc_id, fp.name)
-        _apply_fileyear(conn, doc_id, modified)
+             digest, _iso(st.st_ctime), modified, now_iso())).lastrowid
+        fts.set_text(conn, doc_id, fp.name)
+        autotags.apply_fileyear(conn, doc_id, modified)
+        autotags.apply_location_tags(conn, doc_id, path, roots, loc_color)
         stats["new"] += 1
 
     for rec in vanished:
         conn.execute("UPDATE documents SET status='deleted' WHERE id=?", (rec["id"],))
         stats["deleted"] += 1
 
+    autotags.backfill_locations(conn, source_id, roots, loc_color)
     conn.execute("UPDATE sources SET last_scan_at=? WHERE id=?", (now_iso(), source_id))
     conn.commit()
     return stats
 
-
-def _index_name_only(conn, doc_id, name):
-    """Update the file name in the FTS index while keeping any extracted text."""
-    row = conn.execute("SELECT text FROM documents_fts WHERE doc_id = ?", (doc_id,)).fetchone()
-    text = row["text"] if row else ""
-    conn.execute("DELETE FROM documents_fts WHERE doc_id = ?", (doc_id,))
-    conn.execute("INSERT INTO documents_fts(doc_id, name, text) VALUES(?, ?, ?)", (doc_id, name, text))

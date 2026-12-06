@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>DocManager</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style2.css">
+</head>
+<body>
+<header>
+  <h1>DocManager</h1>
+  <nav id="tabs">
+    <button class="tab active" data-tab="all">Documents</button>
+    <button class="tab" data-tab="recent">Recently added</button>
+    <button class="tab" data-tab="deleted">Deleted</button>
+  </nav>
+  <input id="q" type="search" placeholder="Search names and content…" autocomplete="off">
+  <span id="status"></span>
+  <button id="scan">Scan now</button>
+  <button id="open-settings" class="ghost" title="Settings">⚙ Settings</button>
+</header>
+
+<div id="layout">
+  <aside id="filters">
+    <div class="side-head">
+      <h2>Tags</h2>
+      <div class="logic" title="How multiple selected tags combine">
+        <button id="logic-and" class="seg active">AND</button><button id="logic-or" class="seg">OR</button>
+      </div>
+    </div>
+    <input id="tag-search" type="search" placeholder="Filter tags…" autocomplete="off">
+    <div id="tag-selected"></div>
+    <div id="tag-tree"></div>
+    <button id="clear-tags" class="ghost small">Clear tag filter</button>
+    <div id="recent-range" hidden>
+      <h2>Added within</h2>
+      <select id="since">
+        <option value="1">Last day</option>
+        <option value="7" selected>Last 7 days</option>
+        <option value="30">Last 30 days</option>
+        <option value="365">Last year</option>
+      </select>
+    </div>
+    <h2>Text recognition (OCR)</h2>
+    <div id="ocr-panel">
+      <div id="ocr-counts"></div>
+      <div id="ocr-state"></div>
+      <div class="row">
+        <button id="ocr-start" class="ghost small">Run OCR now</button>
+        <button id="ocr-stop" class="ghost small" hidden>Stop</button>
+        <button id="ocr-retry" class="ghost small" hidden>Retry failed</button>
+      </div>
+    </div>
+    <h2>Sort</h2>
+    <div class="row">
+      <select id="sort">
+        <option value="relevance">Relevance / newest</option>
+        <option value="name">Name</option>
+        <option value="modified">Modified date</option>
+        <option value="first_seen">First seen</option>
+        <option value="size">Size</option>
+      </select>
+      <button id="sort-dir" class="ghost small">Descending</button>
+    </div>
+  </aside>
+
+  <main>
+    <div id="batchbar" hidden>
+      <strong id="sel-count"></strong>
+      <input id="batch-tag" list="tag-options" placeholder="Type a tag (new or existing, use ':' for sub-tags)" autocomplete="off">
+      <datalist id="tag-options"></datalist>
+      <button id="batch-add">Add tag</button>
+      <button id="batch-remove" class="ghost">Remove tag</button>
+      <button id="batch-clear" class="ghost">Clear selection</button>
+    </div>
+    <div class="list-meta"><label class="inline"><input type="checkbox" id="select-all"> Select all in view</label>
+      <span id="total"></span></div>
+    <div id="list"></div>
+    <button id="more" class="ghost" hidden>Load more</button>
+  </main>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" class="dlg-head"><h2>Settings</h2><button class="ghost">Close</button></form>
+  <div class="dlg-body">
+    <fieldset><legend>Scan folders</legend>
+      <div id="src-list"></div>
+      <div class="row"><input id="src-name" placeholder="Name"><input id="src-root" placeholder="C:\path\to\folder" class="grow"><button id="src-add">Add</button></div>
+    </fieldset>
+    <fieldset><legend>Location labels (automatic tags such as OneDrive:Ramiere 5)</legend>
+      <div id="roots-list"></div>
+      <div class="row"><button id="root-add" class="ghost small">Add label</button>
+        <span class="hint">Folders outside these roots are labelled "Local". Saving re-tags all documents.</span></div>
+    </fieldset>
+    <fieldset><legend>Tags</legend>
+      <div id="tag-admin"></div>
+      <div class="row"><input id="new-tag-name" placeholder="New tag" class="grow"><input id="new-tag-color" type="color" value="#6b7280"><button id="new-tag-add">Create</button></div>
+      <div class="row">
+        <label>File year color <input type="color" id="set-fileyear-color"></label>
+        <label>Document year color <input type="color" id="set-docyear-color"></label>
+        <label>Location color <input type="color" id="set-location-color"></label></div>
+    </fieldset>
+    <fieldset><legend>Scanning</legend>
+      <label class="inline"><input type="checkbox" id="set-auto"> Scan automatically on the first app start of each day</label>
+      <label>File extensions (comma separated) <input id="set-ext" class="full"></label>
+      <label>Default tag logic <select id="set-logic"><option value="and">AND</option><option value="or">OR</option></select></label>
+    </fieldset>
+    <fieldset><legend>PDF viewer</legend>
+      <label>Path to PDF viewer (e.g. PDF-XChange Editor); empty = Windows default <input id="set-pdf" class="full"></label>
+    </fieldset>
+    <fieldset><legend>OCR</legend>
+      <label class="inline"><input type="checkbox" id="set-ocr-enabled"> Enable OCR / text extraction</label>
+      <label class="inline"><input type="checkbox" id="set-ocr-auto"> Run automatically after every scan and at app start</label>
+      <label class="inline"><input type="checkbox" id="set-ocr-dl"> Also process cloud files that are not downloaded yet (this downloads them)</label>
+      <label>Tesseract path <input id="set-tess" class="full"></label>
+      <div class="row"><label>Languages <input id="set-langs" placeholder="deu, fra, eng"></label>
+        <label>Render resolution (dpi) <input type="number" min="100" max="600" step="50" id="set-ocr-dpi"></label>
+        <label>Max pages per file <input type="number" min="1" id="set-ocr-pages"></label></div>
+      <label>Temp folder for page images (empty = system default) <input id="set-ocr-temp" class="full"></label>
+      <div class="row"><button id="tess-check" class="ghost">Check Tesseract</button></div>
+      <div id="tess-result"></div>
+    </fieldset>
+    <fieldset><legend>Backup</legend>
+      <label>Local backup folder <input id="set-backup-local" class="full"></label>
+      <label>Google Drive backup folder <input id="set-backup-gdrive" class="full"></label>
+      <label>Keep last N backups <input type="number" min="1" id="set-retention"></label>
+    </fieldset>
+    <fieldset><legend>Appearance</legend>
+      <label>Theme <select id="set-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+    </fieldset>
+    <div class="row"><button id="save-settings">Save settings</button><span id="settings-msg"></span></div>
+  </div>
+</dialog>
+
+<script src="/static/app.js"></script>
+<script src="/static/tagtree.js"></script>
+<script src="/static/list.js"></script>
+<script src="/static/events.js"></script>
+<script src="/static/ocr.js"></script>
+<script src="/static/settings.js"></script>
+<script src="/static/settings-events.js"></script>
+</body>
+</html>

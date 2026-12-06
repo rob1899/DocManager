@@ -1,0 +1,126 @@
+"use strict";
+// Core: shared state, helpers, data loading and scan polling. Loaded first.
+const $ = (id) => document.getElementById(id);
+const MARK_START = "\u0001", MARK_END = "\u0002";
+const PAGE = 100;
+
+const state = {
+  tab: "all", q: "", tagIds: new Set(), logic: "and", sort: "relevance", desc: true,
+  since: 7, items: [], total: 0, selected: new Set(), lastClicked: null,
+  tags: [], settings: {}, expanded: new Set(), tagQuery: "",
+};
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: opts.body ? { "Content-Type": "application/json" } : {},
+    ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const detail = (await res.json()).detail;
+      msg = typeof detail === "string" ? detail : JSON.stringify(detail);
+    } catch (_) { /* keep statusText */ }
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  for (const c of children) e.append(c);
+  return e;
+}
+
+function chip(tag, onRemove) {
+  const c = el("span", { className: "chip", title: tag.name });
+  c.style.background = tag.color;
+  c.append(tag.name);
+  if (onRemove) {
+    c.append(el("span", { className: "x", textContent: "×", title: "Remove from filter",
+                          onclick: (e) => { e.stopPropagation(); onRemove(); } }));
+  }
+  return c;
+}
+
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(0) + " KB";
+  return (n / 1048576).toFixed(1) + " MB";
+}
+const fmtDate = (s) => (s ? s.slice(0, 10) : "–");
+const setStatus = (msg) => { $("status").textContent = msg; $("status").title = msg; };
+
+// Snippets contain marker characters around matches; build DOM nodes, never innerHTML.
+function snippetNode(text) {
+  const box = el("div", { className: "snippet" });
+  let inMark = false;
+  for (const part of text.split(/([\u0001\u0002])/)) {
+    if (part === MARK_START) inMark = true;
+    else if (part === MARK_END) inMark = false;
+    else if (part) box.append(inMark ? el("mark", { textContent: part }) : document.createTextNode(part));
+  }
+  return box;
+}
+
+let loadSeq = 0;
+async function loadDocuments(append = false) {
+  const seq = ++loadSeq;
+  const p = new URLSearchParams({ q: state.q, logic: state.logic, limit: PAGE,
+                                  offset: append ? state.items.length : 0,
+                                  sort: state.sort, desc: state.desc });
+  if (state.tagIds.size) p.set("tag_ids", [...state.tagIds].join(","));
+  if (state.tab === "deleted") p.set("status", "deleted");
+  if (state.tab === "recent") {
+    p.set("since_days", state.since);
+    if (state.sort === "relevance" && !state.q) p.set("sort", "first_seen");
+  }
+  try {
+    const data = await api("/api/documents?" + p);
+    if (seq !== loadSeq) return; // a newer request superseded this one
+    state.items = append ? state.items.concat(data.items) : data.items;
+    state.total = data.total;
+    renderList();
+  } catch (e) { setStatus("Error: " + e.message); }
+}
+
+async function loadTags() {
+  state.tags = await api("/api/tags");
+  for (const id of [...state.tagIds]) if (!state.tags.some((t) => t.id === id)) state.tagIds.delete(id);
+  renderTagTree();
+  renderTagOptions();
+}
+
+const refreshAll = () => Promise.all([loadTags(), loadDocuments()]);
+
+function describeScan(results) {
+  return Object.entries(results || {}).map(([n, r]) => r.error ? `${n}: ${r.error}`
+    : `${n.split(/[\\/]/).pop()}: ${r.new} new, ${r.moved} moved, ${r.deleted} deleted`).join(" | ");
+}
+
+let polling = false;
+// initial=true (page load): only report a scan that is running or that the daily auto scan ran.
+async function pollScan(initial = false) {
+  if (polling) return;
+  polling = true;
+  $("scan").disabled = true;
+  try {
+    for (;;) {
+      const s = await api("/api/scan/status");
+      if (initial && !s.running && !(s.trigger === "auto" && s.finished_at)) break;
+      initial = false;
+      if (!s.running) {
+        setStatus(s.error ? "Scan failed: " + s.error
+                          : (s.trigger === "auto" ? "Daily scan done: " : "Scan done: ") +
+                            (describeScan(s.results) || "no scan folders configured (see Settings)"));
+        await refreshAll();
+        break;
+      }
+      setStatus(`${s.trigger === "auto" ? "Daily scan" : "Scan"} running…`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  } catch (e) { setStatus("Error: " + e.message); }
+  polling = false;
+  $("scan").disabled = false;
+}
