@@ -72,6 +72,7 @@
       <datalist id="tag-options"></datalist>
       <button id="batch-add">Add tag</button>
       <button id="batch-remove" class="ghost">Remove tag</button>
+      <button id="batch-ocr" class="ghost" title="Run OCR / text extraction on the selected files, whatever their type">OCR selected</button>
       <button id="batch-clear" class="ghost">Clear selection</button>
     </div>
     <div class="list-meta"><label class="inline"><input type="checkbox" id="select-all"> Select all in view</label>
@@ -117,6 +118,7 @@
     <fieldset><legend>OCR</legend>
       <label class="inline"><input type="checkbox" id="set-ocr-enabled"> Enable OCR / text extraction</label>
       <label class="inline"><input type="checkbox" id="set-ocr-auto"> Run automatically after every scan and at app start</label>
+      <label>Automatic for these file types only (others: "OCR selected") <input id="set-ocr-autoext" class="full" placeholder=".pdf"></label>
       <label class="inline"><input type="checkbox" id="set-ocr-dl"> Also process cloud files that are not downloaded yet (this downloads them)</label>
       <label>Tesseract path <input id="set-tess" class="full"></label>
       <div class="row"><label>Languages <input id="set-langs" placeholder="deu, fra, eng"></label>

@@ -13,6 +13,7 @@ def test_scan_and_ocr_log_file_names(tmp_path, caplog):
                  (str(root),))
     conn.commit()
     settings.set_value(conn, "ocr.auto_after_scan", False)
+    settings.set_value(conn, "ocr.auto_extensions", [".txt"])  # .txt is on demand by default
     conn.close()
     caplog.set_level(logging.INFO, logger="docmanager")
 

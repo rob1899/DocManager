@@ -12,6 +12,14 @@ _PLACEHOLDER = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_
 
 
 COMMIT_EVERY = 100  # new files per commit; deletions are only decided after the full walk
+ON_DEMAND_NOTE = "not queued: OCR on demand"
+
+
+def ocr_initial(name: str, auto_exts) -> tuple:
+    """(ocr_status, ocr_note) for a new or changed file: only the automatic types are queued."""
+    if Path(name).suffix.lower() in auto_exts:
+        return "pending", None
+    return "skipped", ON_DEMAND_NOTE
 
 
 def _iso(ts: float) -> str:
@@ -70,6 +78,7 @@ def scan_local_source(conn, source_id: int) -> dict:
     stats = {"new": 0, "changed": 0, "moved": 0, "deleted": 0, "restored": 0}
     roots = settings.get(conn, "location.roots")
     loc_color = settings.get(conn, "tags.location_color")
+    auto_exts = {e.lower() for e in settings.get(conn, "ocr.auto_extensions")}
 
     known = {r["path"]: r for r in conn.execute(
         "SELECT * FROM documents WHERE source_id = ?", (source_id,))}
@@ -85,10 +94,12 @@ def scan_local_source(conn, source_id: int) -> dict:
         if rec is None:
             new_files.append((path, fp, st))
         elif rec["size"] != st.st_size or rec["modified_at"] != modified:
+            ocr_status, ocr_note = ocr_initial(fp.name, auto_exts)
             conn.execute(
                 "UPDATE documents SET size=?, modified_at=?, content_hash=?, "
-                "ocr_status='pending', status='active' WHERE id=?",
-                (st.st_size, modified, _hash_unless_placeholder(fp, st), rec["id"]))
+                "ocr_status=?, ocr_note=?, status='active' WHERE id=?",
+                (st.st_size, modified, _hash_unless_placeholder(fp, st), ocr_status, ocr_note,
+                 rec["id"]))
             stats["changed"] += 1
             console.info("SCAN", f"changed  {fp.name}")
         else:
@@ -122,11 +133,13 @@ def scan_local_source(conn, source_id: int) -> dict:
             console.info("SCAN", f"moved    {fp.name}  <- {rec['path']}")
             continue
         modified = _iso(st.st_mtime)
+        ocr_status, ocr_note = ocr_initial(fp.name, auto_exts)
         doc_id = conn.execute(
             "INSERT INTO documents(source_id, path, name, size, mime, content_hash, "
-            "created_at, modified_at, first_seen_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            "created_at, modified_at, first_seen_at, ocr_status, ocr_note) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (source_id, path, fp.name, st.st_size, mimetypes.guess_type(fp.name)[0],
-             digest, _iso(st.st_ctime), modified, now_iso())).lastrowid
+             digest, _iso(st.st_ctime), modified, now_iso(), ocr_status, ocr_note)).lastrowid
         fts.set_text(conn, doc_id, fp.name)
         autotags.apply_fileyear(conn, doc_id, modified)
         autotags.apply_location_tags(conn, doc_id, path, roots, loc_color)

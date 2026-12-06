@@ -85,6 +85,7 @@ function fillSettingsForm() {
   $("set-langs").value = s["ocr.languages"].join(", ");
   $("set-ocr-enabled").checked = !!s["ocr.enabled"];
   $("set-ocr-auto").checked = !!s["ocr.auto_after_scan"];
+  $("set-ocr-autoext").value = s["ocr.auto_extensions"].join(", ");
   $("set-ocr-dl").checked = !!s["ocr.download_placeholders"];
   $("set-ocr-dpi").value = s["ocr.dpi"];
   $("set-ocr-pages").value = s["ocr.max_pages"];
@@ -114,6 +115,7 @@ function collectSettings() {
     "ocr.languages": splitList($("set-langs").value),
     "ocr.enabled": $("set-ocr-enabled").checked,
     "ocr.auto_after_scan": $("set-ocr-auto").checked,
+    "ocr.auto_extensions": splitList($("set-ocr-autoext").value).map((e) => (e.startsWith(".") ? e : "." + e).toLowerCase()),
     "ocr.download_placeholders": $("set-ocr-dl").checked,
     "ocr.dpi": parseInt($("set-ocr-dpi").value, 10) || 300,
     "ocr.max_pages": Math.max(1, parseInt($("set-ocr-pages").value, 10) || 200),

@@ -54,6 +54,7 @@ DEFAULTS = {
     "viewer.pdf_path": _default_pdf_viewer(),
     "ocr.enabled": True,
     "ocr.auto_after_scan": True,
+    "ocr.auto_extensions": [".pdf"],  # other types are only processed on demand ("OCR selected")
     "ocr.dpi": 300,
     "ocr.max_pages": 200,
     "ocr.download_placeholders": True,
@@ -91,7 +92,7 @@ def validate(key, value) -> None:
     if key in ("scan.auto_daily", "ocr.enabled", "ocr.auto_after_scan", "backup.auto_after_scan",
                "ocr.download_placeholders") and not isinstance(value, bool):
         raise ValueError(f"{key} must be true or false")
-    if key in ("scan.extensions", "ocr.languages") and not _is_str_list(value):
+    if key in ("scan.extensions", "ocr.languages", "ocr.auto_extensions") and not _is_str_list(value):
         raise ValueError(f"{key} must be a list of strings")
     if key == "ocr.languages" and not all(re.fullmatch(r"[A-Za-z0-9_]+", v) for v in value):
         raise ValueError("ocr.languages entries may only contain letters, digits and '_'")

@@ -3,8 +3,9 @@ import sqlite3
 from pathlib import Path
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "docmanager.db"
-SCHEMA_VERSION = 3  # 1: tags.kind allows 'location'; 2: fts rowid = document id, ocr_note/ocr_at;
-#                     3: location labels OneDrive/GoogleDrive abbreviated to OD/GD
+SCHEMA_VERSION = 4  # 1: tags.kind allows 'location'; 2: fts rowid = document id, ocr_note/ocr_at;
+#                     3: location labels OneDrive/GoogleDrive abbreviated to OD/GD;
+#                     4: automatic OCR only for PDFs, other pending files become on-demand
 
 FTS_DDL = """CREATE VIRTUAL TABLE {name} USING fts5(
     doc_id UNINDEXED, name, text, tokenize = 'unicode61 remove_diacritics 2'
@@ -123,6 +124,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         _migrate_v2(conn)
     if version < 3:
         _migrate_v3(conn)
+    if version < 4:
+        _migrate_v4(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
@@ -149,6 +152,23 @@ def _migrate_v3(conn: sqlite3.Connection) -> None:
             "UPDATE tags SET name = :new || substr(name, :cut) WHERE kind = 'location' "
             "AND (name = :old COLLATE NOCASE OR substr(name, 1, :cut) = :prefix COLLATE NOCASE)",
             {"new": new, "old": old, "cut": len(old) + 1, "prefix": old + ":"})
+    conn.commit()
+
+
+def _migrate_v4(conn: sqlite3.Connection) -> None:
+    """Automatic OCR is limited to PDFs: other files still waiting in the queue become on-demand.
+
+    Finished and failed documents are left alone."""
+    row = conn.execute("SELECT value FROM settings WHERE key = 'ocr.auto_extensions'").fetchone()
+    exts = json.loads(row["value"]) if row else [".pdf"]
+    auto = {e.lower() for e in exts}
+    ids = [r["id"] for r in conn.execute(
+        "SELECT id, name FROM documents WHERE ocr_status='pending' AND ocr_at IS NULL")
+        if Path(r["name"]).suffix.lower() not in auto]
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        conn.execute("UPDATE documents SET ocr_status='skipped', ocr_note='not queued: OCR on demand' "
+                     f"WHERE id IN ({','.join('?' * len(chunk))})", chunk)
     conn.commit()
 
 

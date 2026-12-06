@@ -68,6 +68,18 @@ async function batchRemove() {
     await refreshAll();
   } catch (e) { setStatus("Error: " + e.message); }
 }
+// On demand: queue the selected files (any type, any state) and start the worker.
+$("batch-ocr").onclick = async () => {
+  if (!state.selected.size) return;
+  try {
+    const r = await api("/api/ocr/requeue", { method: "POST", body: { document_ids: [...state.selected] } });
+    setStatus(r.result === "disabled" ? "OCR is disabled in Settings"
+      : `${r.requeued} documents queued for OCR` + (r.result === "already_running" ? " (worker already running: they are picked up next run)" : ""));
+    state.selected.clear();
+    await refreshAll();
+    if (typeof refreshOcr === "function") refreshOcr();
+  } catch (e) { setStatus("Error: " + e.message); }
+};
 $("batch-add").onclick = batchAdd;
 $("batch-remove").onclick = batchRemove;
 $("batch-tag").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); batchAdd(); } };
