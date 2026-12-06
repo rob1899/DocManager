@@ -1,0 +1,59 @@
+# DocManager – Implementation Plan
+
+## 1. Goal
+A local, single-user, Windows-only document manager that indexes documents across local folders and cloud storage (Google Drive now, OneDrive later). It provides keyword and tag search, OCR for scanned PDFs, duplicate review, and a sleek web UI.
+
+## 2. Confirmed decisions
+| Topic | Decision |
+|---|---|
+| File storage | Files stay in place. Cloud files are downloaded to a temp folder only for OCR, then deleted. |
+| OCR storage | Text stored in the central SQLite DB (with FTS5). Not in sidecar files. |
+| Deletions | Marked as `deleted` in the index. Tags and OCR text are kept. |
+| Moves | Cloud: detected via stable file IDs. Local: matched by content hash + size among records whose paths disappeared. Record path is updated. |
+| Tags | Flat, colored, multi-select. Kinds: user tags, auto `fileyear:` tag, `docyear:` tag. |
+| Tag filter logic | Toggle between AND and OR. |
+| Document date | Extracted from file name, title, and OCR text. Configurable: suggest or auto-apply. |
+| Duplicates | Exact: content hash. Candidates: same name + same size, sent to a review tab (download, hash check, dismiss). |
+| Discovery | Once daily in the background, plus a "Scan now" button. Configurable. |
+| Recently added | Based on the time the app first discovered the file. |
+| OCR languages | DE, FR, EN. Skip files that already have a text layer. |
+| Scope | Single user, no login, Windows only, Python 3.14. |
+| Out of scope | Delete, move, export operations on files. |
+
+## 3. Architecture
+- Backend: Python 3.14, FastAPI + Uvicorn, SQLite with FTS5.
+- Frontend: plain HTML/CSS/JS served by FastAPI, no build step. PDF.js bundled locally.
+- Cloud: Google Drive API v3 (`changes` endpoint) via OAuth desktop client; OneDrive via Microsoft Graph delta (later).
+- Local: watched folders scanned by the same pipeline, SHA-256 hashes.
+- OCR: background worker, PyMuPDF + pytesseract, `deu+fra+eng`.
+- Scheduler: in-process daily timer plus manual trigger.
+- Backups: SQLite online backup to configurable destination (local and/or Google Drive).
+
+## 4. Data model (SQLite)
+`sources`, `documents`, `documents_fts` (FTS5), `tags`, `document_tags`, `duplicate_candidates`, `settings`, `jobs`. See `docmanager/db.py` for the authoritative schema.
+
+## 5. Settings menu (nothing hardcoded)
+Scanning paths, scan schedule, tags (create/rename/delete/recolor/order), default AND/OR logic, document-date sources and mode, OCR (enable, languages, Tesseract path, temp folder), backup (destination, schedule, retention), accounts, appearance.
+
+## 6. Features
+Discovery and sync, duplicate review tab, tags and batch tagging, search (FTS5 BM25 + tag filters), preview pane (PDF.js/images), Recently added tab, OCR pipeline, backups.
+
+## 7. Phases
+1. Core: scaffold, schema + FTS5, settings store, local scanning, move/delete tracking. **(in progress)**
+2. Tags and search: tag CRUD with colors, batch tagging, keyword search, AND/OR filters, preview, Recently added.
+3. Google Drive: OAuth, change-based sync, cloud move/delete handling.
+4. OCR: queue, Tesseract, text-layer check, status UI, setup check.
+5. Duplicates and dates: candidates, review tab, document-date extraction.
+6. Backups and settings polish.
+7. OneDrive (needs Azure app registration).
+
+## 8. Setup prerequisites (user actions)
+- Google Cloud: use `gcloud` to select/create a project and enable the Drive API; create the OAuth consent screen and Desktop OAuth client in the console; download the JSON. Apps in "Testing" status may require periodic re-authorization (verify current policy).
+- Tesseract: install the UB-Mannheim Windows build with DE, FR, EN data, or set its path in Settings.
+- Azure: only for Phase 7.
+
+## 9. Testing
+pytest unit tests (date extraction, tag AND/OR, move detection, duplicates, settings), integration tests with temp folders and a fake Drive connector, OCR test with sample scans, manual UI checks.
+
+## 10. Open items
+Default backup retention/schedule; Drive OAuth scope (decide in Phase 3); single vs. multiple Google accounts (assumed one).
