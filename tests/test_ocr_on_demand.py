@@ -1,6 +1,6 @@
 import json
 
-from docmanager import db, ocr_worker, scanner, settings
+from docmanager import db, filetypes, ocr_worker, scanner, settings
 
 
 def make_source(conn, root):
@@ -21,8 +21,12 @@ def test_only_pdfs_are_queued_by_default(conn, tmp_path):
     scanner.scan_local_source(conn, 1)
     st = status_of(conn)
     assert st["a.pdf"][0] == "pending" and st["B.PDF"][0] == "pending"
-    for n in ("c.docx", "d.png", "e.txt"):
-        assert st[n] == ("skipped", scanner.ON_DEMAND_NOTE)
+    assert st["d.png"] == ("skipped", scanner.ON_DEMAND_NOTE)  # images: Tesseract only on demand
+    for n in ("c.docx", "e.txt"):  # stored text: read by the text queue, Tesseract not needed
+        assert st[n] == ("skipped", filetypes.NO_OCR_NOTE)
+    texts = {r["name"]: r["text_status"] for r in conn.execute("SELECT name, text_status FROM documents")}
+    assert texts == {"a.pdf": "pending", "B.PDF": "pending", "c.docx": "pending",
+                     "d.png": "skipped", "e.txt": "pending"}
 
 
 def test_setting_widens_the_automatic_types_and_changed_files_follow_it(conn, tmp_path):
@@ -68,7 +72,7 @@ def test_v4_migration_demotes_only_untouched_pending_non_pdfs(tmp_path):
     conn = db.connect(path)
     st = status_of(conn)
     assert st["a.pdf"][0] == "pending"
-    assert st["b.docx"] == ("skipped", "not queued: OCR on demand")
+    assert st["b.docx"] == ("skipped", filetypes.NO_OCR_NOTE)  # v4 demotion, then relabelled by v5
     assert st["noext"][0] == "skipped"
     assert st["c.docx"][0] == "done" and st["d.docx"][0] == "failed" and st["e.docx"][0] == "pending"
     assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION

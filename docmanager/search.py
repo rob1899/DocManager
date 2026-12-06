@@ -68,7 +68,7 @@ def search_documents(conn, q="", tag_ids=(), logic=None, status="active", sort=N
 
     rows = conn.execute(
         f"SELECT d.id, d.source_id, d.path, d.name, d.size, d.mime, d.created_at, d.modified_at, "
-        f"d.first_seen_at, d.status, d.ocr_status, d.ocr_note, d.doc_date{select_extra} "
+        f"d.first_seen_at, d.status, d.ocr_status, d.ocr_note, d.text_status, d.doc_date{select_extra} "
         f"FROM {source}{where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
         params + [limit, offset]).fetchall()
     items = [dict(r) for r in rows]

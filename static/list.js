@@ -27,7 +27,9 @@ function renderList() {
     cb.onclick = (e) => { e.stopPropagation(); toggleSelect(d.id, e.shiftKey); };
     const line = el("div", { className: "line" }, el("span", { className: "name", textContent: d.name, title: d.path }));
     if (d.status === "deleted") line.append(el("span", { className: "badge del", textContent: "deleted" }));
-    if (d.ocr_status === "pending" && /\.(pdf|png|jpe?g|tiff?)$/i.test(d.name)) {
+    if (d.text_status === "pending") {
+      line.append(el("span", { className: "badge", textContent: "text pending" }));
+    } else if (d.ocr_status === "pending" && /\.(pdf|png|jpe?g|tiff?)$/i.test(d.name)) {
       line.append(el("span", { className: "badge", textContent: "OCR pending" }));
     } else if (d.ocr_status === "failed") {
       line.append(el("span", { className: "badge del", textContent: "OCR failed", title: d.ocr_note || "" }));

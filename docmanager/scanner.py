@@ -4,7 +4,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import autotags, console, fts, settings
+from . import autotags, console, filetypes, fts, settings
 
 # Windows attributes of cloud placeholders (OneDrive / Drive "files on demand"): reading such a
 # file downloads it, so they are recorded without a content hash.
@@ -12,14 +12,26 @@ _PLACEHOLDER = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_
 
 
 COMMIT_EVERY = 100  # new files per commit; deletions are only decided after the full walk
-ON_DEMAND_NOTE = "not queued: OCR on demand"
+ON_DEMAND_NOTE = filetypes.ON_DEMAND_NOTE
 
 
 def ocr_initial(name: str, auto_exts) -> tuple:
-    """(ocr_status, ocr_note) for a new or changed file: only the automatic types are queued."""
-    if Path(name).suffix.lower() in auto_exts:
+    """(ocr_status, ocr_note) for a new or changed file: Tesseract only for the automatic types."""
+    ext = Path(name).suffix.lower()
+    if ext in auto_exts:
         return "pending", None
-    return "skipped", ON_DEMAND_NOTE
+    if ext in filetypes.TEXT_EXTENSIONS:
+        return "skipped", filetypes.NO_OCR_NOTE  # text is read directly by the text queue
+    if ext in filetypes.IMAGE_EXTENSIONS:
+        return "skipped", filetypes.ON_DEMAND_NOTE
+    return "skipped", filetypes.UNSUPPORTED_NOTE
+
+
+def text_initial(name: str) -> tuple:
+    """(text_status, text_note): files that store text are read by the text queue."""
+    if Path(name).suffix.lower() in filetypes.TEXT_EXTENSIONS:
+        return "pending", None
+    return "skipped", filetypes.UNSUPPORTED_NOTE
 
 
 def _iso(ts: float) -> str:
@@ -95,11 +107,12 @@ def scan_local_source(conn, source_id: int) -> dict:
             new_files.append((path, fp, st))
         elif rec["size"] != st.st_size or rec["modified_at"] != modified:
             ocr_status, ocr_note = ocr_initial(fp.name, auto_exts)
+            text_status, text_note = text_initial(fp.name)
             conn.execute(
                 "UPDATE documents SET size=?, modified_at=?, content_hash=?, "
-                "ocr_status=?, ocr_note=?, status='active' WHERE id=?",
+                "ocr_status=?, ocr_note=?, text_status=?, text_note=?, status='active' WHERE id=?",
                 (st.st_size, modified, _hash_unless_placeholder(fp, st), ocr_status, ocr_note,
-                 rec["id"]))
+                 text_status, text_note, rec["id"]))
             stats["changed"] += 1
             console.info("SCAN", f"changed  {fp.name}")
         else:
@@ -134,12 +147,14 @@ def scan_local_source(conn, source_id: int) -> dict:
             continue
         modified = _iso(st.st_mtime)
         ocr_status, ocr_note = ocr_initial(fp.name, auto_exts)
+        text_status, text_note = text_initial(fp.name)
         doc_id = conn.execute(
             "INSERT INTO documents(source_id, path, name, size, mime, content_hash, "
-            "created_at, modified_at, first_seen_at, ocr_status, ocr_note) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "created_at, modified_at, first_seen_at, ocr_status, ocr_note, text_status, text_note) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (source_id, path, fp.name, st.st_size, mimetypes.guess_type(fp.name)[0],
-             digest, _iso(st.st_ctime), modified, now_iso(), ocr_status, ocr_note)).lastrowid
+             digest, _iso(st.st_ctime), modified, now_iso(), ocr_status, ocr_note,
+             text_status, text_note)).lastrowid
         fts.set_text(conn, doc_id, fp.name)
         autotags.apply_fileyear(conn, doc_id, modified)
         autotags.apply_location_tags(conn, doc_id, path, roots, loc_color)

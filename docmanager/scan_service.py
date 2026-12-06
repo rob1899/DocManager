@@ -2,7 +2,7 @@
 import threading
 from datetime import date, datetime, timezone
 
-from . import backup, console, db, ocr_worker, scanner, settings
+from . import backup, console, db, scanner, settings, text_worker
 
 _lock = threading.Lock()
 _status = {"running": False, "trigger": None, "started_at": None,
@@ -64,8 +64,8 @@ def _execute(db_path, trigger, source_ids=None) -> None:
         except Exception as exc:  # a failed backup must never block OCR or crash the app
             _status["backup_error"] = f"{type(exc).__name__}: {exc}"
             console.info("BACKUP", f"ERROR    {_status['backup_error']}")
-    if auto_ocr:  # new and changed documents are OCRed right after the scan
-        ocr_worker.start(db_path)
+    if auto_ocr:  # new and changed documents: read text first, then OCR what is left
+        text_worker.start(db_path)
 
 
 def start(db_path, trigger="manual", source_ids=None) -> bool:

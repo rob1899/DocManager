@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import autotags, backup, db, ocr_worker, scan_service, settings
+from . import autotags, backup, db, scan_service, settings, text_worker
 from .deps import DB_PATH, get_conn
 from .routes_docs import router as docs_router
 from .routes_fs import router as fs_router
@@ -35,7 +35,7 @@ def _startup_jobs():
         finally:
             conn.close()
         if resume:
-            ocr_worker.start(DB_PATH)
+            text_worker.start(DB_PATH)  # chains into the OCR worker afterwards
 
 
 app = FastAPI(title="DocManager", lifespan=lifespan)

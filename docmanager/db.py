@@ -3,7 +3,7 @@ import sqlite3
 from pathlib import Path
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "docmanager.db"
-SCHEMA_VERSION = 4  # 1: tags.kind allows 'location'; 2: fts rowid = document id, ocr_note/ocr_at;
+SCHEMA_VERSION = 5  # 5: separate text queue (text_status/text_note) next to the OCR queue; 1: tags.kind allows 'location'; 2: fts rowid = document id, ocr_note/ocr_at;
 #                     3: location labels OneDrive/GoogleDrive abbreviated to OD/GD;
 #                     4: automatic OCR only for PDFs, other pending files become on-demand
 
@@ -126,6 +126,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         _migrate_v3(conn)
     if version < 4:
         _migrate_v4(conn)
+    if version < 5:
+        _migrate_v5(conn)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
@@ -169,6 +171,37 @@ def _migrate_v4(conn: sqlite3.Connection) -> None:
         chunk = ids[i:i + 500]
         conn.execute("UPDATE documents SET ocr_status='skipped', ocr_note='not queued: OCR on demand' "
                      f"WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+    conn.commit()
+
+
+def _migrate_v5(conn: sqlite3.Connection) -> None:
+    """Text queue: documents that store text are read directly (no Tesseract), once, at next start.
+
+    Documents Tesseract has already processed keep their (fuller) text and are not re-read."""
+    from . import filetypes
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
+    if "text_status" not in cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN text_status TEXT NOT NULL DEFAULT 'skipped'")
+    if "text_note" not in cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN text_note TEXT")
+    pending, covered, relabel = [], [], []
+    for r in conn.execute("SELECT id, name, ocr_status, ocr_note FROM documents"):
+        ext = Path(r["name"]).suffix.lower()
+        if ext not in filetypes.TEXT_EXTENSIONS:
+            continue
+        (covered if r["ocr_status"] == "done" else pending).append(r["id"])
+        if r["ocr_status"] == "skipped" and r["ocr_note"] == filetypes.ON_DEMAND_NOTE and ext != ".pdf":
+            relabel.append(r["id"])  # v4 called these "OCR on demand"; they are read directly now
+
+    def update(sql, ids, *args):
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            conn.execute(sql.format(",".join("?" * len(chunk))), (*args, *chunk))
+
+    update("UPDATE documents SET text_status='pending' WHERE id IN ({})", pending)
+    update("UPDATE documents SET text_status='done', text_note='covered by OCR' WHERE id IN ({})",
+           covered)
+    update("UPDATE documents SET ocr_note=? WHERE id IN ({})", relabel, filetypes.NO_OCR_NOTE)
     conn.commit()
 
 

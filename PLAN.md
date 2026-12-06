@@ -17,6 +17,9 @@ A local, single-user, Windows-only document manager that indexes documents acros
 | Discovery | Once daily in the background, plus a "Scan now" button. Configurable. |
 | Recently added | Based on the time the app first discovered the file. |
 | OCR languages | DE, FR, EN. Skip files that already have a text layer. |
+| Text extraction vs. OCR | Two separate background queues. **Text queue** (automatic, no Tesseract): reads text stored in the file: PDF text layers, `.docx`, `.odt`, `.xlsx`, `.txt`, `.md`, `.csv`. **OCR queue** (Tesseract): only PDF pages without a text layer and image files. The OCR queue starts only after the text queue has finished, so a missing Tesseract never blocks text extraction. |
+| OCR trigger | Automatic after each scan for PDFs (setting `ocr.auto_extensions`, default `.pdf`). Images and everything else: only on demand via "OCR selected". Cloud placeholders follow `ocr.download_placeholders` in both queues. |
+| Not supported | Legacy binary `.doc` / `.xls` (no text extraction). |
 | Scope | Single user, no login, Windows only, Python 3.14. |
 | Out of scope | Delete, move, export operations on files. |
 
@@ -25,7 +28,8 @@ A local, single-user, Windows-only document manager that indexes documents acros
 - Frontend: plain HTML/CSS/JS served by FastAPI, no build step. PDF.js bundled locally.
 - Cloud: Google Drive API v3 (`changes` endpoint) via OAuth desktop client; OneDrive via Microsoft Graph delta (later).
 - Local: watched folders scanned by the same pipeline, SHA-256 hashes.
-- OCR: background worker, PyMuPDF + pytesseract, `deu+fra+eng`.
+- Text queue (`text_worker.py`): PyMuPDF text layers, Office zip XML, plain text. Status in `documents.text_status` / `text_note`.
+- OCR queue (`ocr_worker.py`): Tesseract (`deu+fra+eng`) for scanned pages and images. Status in `documents.ocr_status` / `ocr_note`. File-type routing lives in `filetypes.py`.
 - Scheduler: in-process daily timer plus manual trigger.
 - Backups: SQLite online backup to configurable destination (local and/or Google Drive).
 
@@ -42,7 +46,7 @@ Discovery and sync, duplicate review tab, tags and batch tagging, search (FTS5 B
 1. Core: scaffold, schema + FTS5, settings store, local scanning, move/delete tracking. **(done)**
 2. Tags and search: tag CRUD with colors, batch tagging, keyword search, AND/OR filters, Recently added, hierarchical tags, location tags, external PDF viewer, daily auto scan. **(done)**
 3. ~~Google Drive / OneDrive via OAuth~~ **dropped**: both clouds are scanned through their local mirror folders.
-4. OCR: background worker, Tesseract (DE/FR/EN), per-page text-layer check, Office/text extraction, status UI. **(done)**
+4. OCR: background worker, Tesseract (DE/FR/EN), per-page text-layer check, Office/text extraction, status UI. **(done)** Later split into a text queue (direct extraction, automatic) and an OCR queue (Tesseract, after the text queue), with OCR on demand for images, "OCR selected", and a daily database backup after the auto scan. **(done)**
 5. Duplicates and dates: candidates, review tab, document-date extraction.
 6. Backups and settings polish.
 7. OneDrive (needs Azure app registration).
