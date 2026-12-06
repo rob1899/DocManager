@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from . import autotags, db, ocr_worker, scan_service, settings
 from .deps import DB_PATH, get_conn
 from .routes_docs import router as docs_router
+from .routes_fs import router as fs_router
 from .routes_ocr import router as ocr_router
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -40,6 +41,15 @@ def _startup_jobs():
 app = FastAPI(title="DocManager", lifespan=lifespan)
 app.include_router(docs_router)
 app.include_router(ocr_router)
+app.include_router(fs_router)
+
+
+class ScanIn(BaseModel):
+    source_ids: list[int] = []  # empty = all enabled sources
+
+
+class BulkSourcesIn(BaseModel):
+    roots: list[str]
 
 
 class SourceIn(BaseModel):
@@ -101,6 +111,27 @@ def add_source(src: SourceIn, conn=Depends(get_conn)):
     return {"id": cur.lastrowid}
 
 
+@app.post("/api/sources/bulk")
+def add_sources_bulk(body: BulkSourcesIn, conn=Depends(get_conn)):
+    """Add several folders at once (from the folder picker); the folder name becomes the source name."""
+    known = {os.path.normcase(os.path.normpath(r["root"])) for r in conn.execute("SELECT root FROM sources")}
+    added, skipped = [], []
+    for root in body.roots:
+        key = os.path.normcase(os.path.normpath(root))
+        if not Path(root).is_dir():
+            skipped.append({"root": root, "reason": "Folder does not exist"})
+        elif key in known:
+            skipped.append({"root": root, "reason": "Already added"})
+        else:
+            name = Path(root).name or root
+            cur = conn.execute("INSERT INTO sources(type, name, root, enabled) VALUES('local',?,?,1)",
+                               (name, root))
+            added.append({"id": cur.lastrowid, "name": name, "root": root})
+            known.add(key)
+    conn.commit()
+    return {"added": added, "skipped": skipped}
+
+
 @app.patch("/api/sources/{source_id}")
 def patch_source(source_id: int, patch: SourcePatch, conn=Depends(get_conn)):
     if patch.enabled is not None:
@@ -124,8 +155,9 @@ def remove_source(source_id: int, conn=Depends(get_conn)):
 
 # ---- scanning ---------------------------------------------------------------
 @app.post("/api/scan")
-def scan_now():
-    started = scan_service.start(DB_PATH, "manual")
+def scan_now(body: ScanIn | None = None):
+    """Scan all enabled sources, or only the given ones (even if they are disabled)."""
+    started = scan_service.start(DB_PATH, "manual", body.source_ids if body else None)
     return {"started": started, **scan_service.get_status()}
 
 

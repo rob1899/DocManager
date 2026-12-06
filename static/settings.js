@@ -4,13 +4,22 @@
 function applyTheme(t) { document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; }
 const splitList = (v) => v.split(",").map((x) => x.trim()).filter(Boolean);
 
-async function renderSources() {
+// Tick state for "Scan selected only"; `preselect` (a Set of ids) ticks newly added folders.
+const scanPick = new Set();
+
+async function renderSources(preselect = null) {
   const box = $("src-list");
   box.replaceChildren();
   const sources = await api("/api/sources");
+  if (preselect) { scanPick.clear(); preselect.forEach((id) => scanPick.add(id)); }
+  for (const id of [...scanPick]) if (!sources.some((s) => s.id === id)) scanPick.delete(id);
   if (!sources.length) box.append(el("span", { className: "badge", textContent: "No folders yet" }));
   for (const s of sources) {
-    const en = el("input", { type: "checkbox", checked: !!s.enabled, title: "Enabled" });
+    const pick = el("input", { type: "checkbox", className: "src-pick", checked: scanPick.has(s.id),
+                               title: "Include in 'Scan selected only'" });
+    pick.dataset.id = s.id;
+    pick.onchange = () => { if (pick.checked) scanPick.add(s.id); else scanPick.delete(s.id); };
+    const en = el("input", { type: "checkbox", checked: !!s.enabled, title: "Enabled for 'Scan now' and the daily scan" });
     en.onchange = () => api(`/api/sources/${s.id}`, { method: "PATCH", body: { enabled: en.checked } });
     const rm = el("button", { className: "ghost small", textContent: "Remove" });
     rm.onclick = async () => {
@@ -19,7 +28,7 @@ async function renderSources() {
       await renderSources();
       await refreshAll();
     };
-    box.append(el("div", { className: "src-item" }, en, el("b", { textContent: s.name }),
+    box.append(el("div", { className: "src-item" }, pick, en, el("b", { textContent: s.name }),
                  el("span", { className: "root", textContent: s.root }), rm));
   }
 }

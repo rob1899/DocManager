@@ -34,4 +34,10 @@ label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(
 .tag-item input[type=text] { flex:1; }
 .root-item input.path { flex:1; }
 #tag-admin { max-height:180px; overflow:auto; }
+#picker { width:min(560px, 94vw); }
+#pick-list { height:320px; overflow:auto; border:1px solid var(--border); border-radius:6px; padding:4px; }
+.pick-item { display:flex; align-items:center; gap:8px; padding:2px 4px; }
+.pick-item:hover { background:var(--panel2); }
+.pick-name { color:var(--text); text-decoration:none; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pick-name:hover { text-decoration:underline; }
 #tess-result, #settings-msg { color:var(--muted); font-size:13px; }

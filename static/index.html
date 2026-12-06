@@ -86,7 +86,12 @@
   <div class="dlg-body">
     <fieldset><legend>Scan folders</legend>
       <div id="src-list"></div>
-      <div class="row"><input id="src-name" placeholder="Name"><input id="src-root" placeholder="C:\path\to\folder" class="grow"><button id="src-add">Add</button></div>
+      <div class="row"><button id="src-scan-sel" class="ghost small">Scan selected only</button>
+        <button id="src-pick-all" class="ghost small">Select all</button>
+        <button id="src-pick-none" class="ghost small">Select none</button>
+        <span class="hint">Tick folders in the list, then scan just those (even if disabled). "Scan now" scans all enabled folders.</span></div>
+      <div class="row"><input id="src-name" placeholder="Name"><input id="src-root" placeholder="C:\path\to\folder" class="grow"><button id="src-add">Add</button>
+        <button id="src-browse" class="ghost">Browse…</button></div>
     </fieldset>
     <fieldset><legend>Location labels (automatic tags such as OneDrive:Ramiere 5)</legend>
       <div id="roots-list"></div>
@@ -133,12 +138,30 @@
   </div>
 </dialog>
 
+<dialog id="picker">
+  <div class="dlg-head"><h2>Select folders</h2><button id="pick-cancel" class="ghost">Cancel</button></div>
+  <div class="dlg-body">
+    <div class="row">
+      <button id="pick-up" class="ghost small" title="Parent folder">&#8593; Up</button>
+      <input id="pick-path" class="grow" placeholder="Type a path and press Enter">
+    </div>
+    <div id="pick-list"></div>
+    <div id="pick-msg" class="hint"></div>
+    <div class="row">
+      <button id="pick-add" disabled>Add selected folders</button>
+      <button id="pick-clear" class="ghost small">Clear selection</button>
+      <span id="pick-count" class="hint"></span>
+    </div>
+  </div>
+</dialog>
+
 <script src="/static/app.js"></script>
 <script src="/static/tagtree.js"></script>
 <script src="/static/list.js"></script>
 <script src="/static/events.js"></script>
 <script src="/static/ocr.js"></script>
 <script src="/static/settings.js"></script>
+<script src="/static/picker.js"></script>
 <script src="/static/settings-events.js"></script>
 </body>
 </html>

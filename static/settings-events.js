@@ -36,6 +36,25 @@ $("src-add").onclick = async () => {
   } catch (e) { $("settings-msg").textContent = "Error: " + e.message; }
 };
 
+function setAllPicks(on) {
+  for (const cb of document.querySelectorAll("#src-list .src-pick")) {
+    cb.checked = on;
+    if (on) scanPick.add(Number(cb.dataset.id)); else scanPick.delete(Number(cb.dataset.id));
+  }
+}
+$("src-pick-all").onclick = () => setAllPicks(true);
+$("src-pick-none").onclick = () => setAllPicks(false);
+
+$("src-scan-sel").onclick = async () => {
+  if (!scanPick.size) { $("settings-msg").textContent = "Tick at least one folder first"; return; }
+  try {
+    const r = await api("/api/scan", { method: "POST", body: { source_ids: [...scanPick] } });
+    if (!r.started) { $("settings-msg").textContent = "A scan is already running"; return; }
+  } catch (e) { $("settings-msg").textContent = "Error: " + e.message; return; }
+  $("settings-msg").textContent = `Scanning ${scanPick.size} folder(s) - progress is shown in the status bar`;
+  pollScan();
+};
+
 $("new-tag-add").onclick = async () => {
   try {
     await api("/api/tags", { method: "POST", body: { name: $("new-tag-name").value, color: $("new-tag-color").value } });

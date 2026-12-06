@@ -13,11 +13,19 @@ def get_status() -> dict:
     return dict(_status)
 
 
-def scan_all(conn) -> dict:
-    """Scan every enabled local source; a failing source is reported, not fatal."""
+def scan_all(conn, source_ids=None) -> dict:
+    """Scan every enabled local source (or only `source_ids`, enabled or not).
+
+    A failing source is reported, not fatal."""
     results = {}
-    for src in conn.execute(
-            "SELECT id, name FROM sources WHERE enabled = 1 AND type = 'local' ORDER BY id").fetchall():
+    if source_ids:
+        marks = ",".join("?" * len(source_ids))
+        rows = conn.execute(f"SELECT id, name FROM sources WHERE type = 'local' AND id IN ({marks}) "
+                            "ORDER BY id", list(source_ids)).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, name FROM sources WHERE enabled = 1 AND type = 'local' ORDER BY id").fetchall()
+    for src in rows:
         try:
             results[src["name"]] = scanner.scan_local_source(conn, src["id"])
         except (OSError, ValueError) as exc:
@@ -30,7 +38,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _execute(db_path, trigger) -> None:
+def _execute(db_path, trigger, source_ids=None) -> None:
     """Run a scan. The caller must hold _lock; it is released here."""
     _status.update(running=True, trigger=trigger, started_at=_now(),
                    finished_at=None, results=None, error=None)
@@ -38,7 +46,7 @@ def _execute(db_path, trigger) -> None:
     try:
         conn = db.open_conn(db_path)
         try:
-            _status["results"] = scan_all(conn)
+            _status["results"] = scan_all(conn, source_ids)
             auto_ocr = settings.get(conn, "ocr.auto_after_scan")
         finally:
             conn.close()
@@ -51,11 +59,11 @@ def _execute(db_path, trigger) -> None:
         ocr_worker.start(db_path)
 
 
-def start(db_path, trigger="manual") -> bool:
+def start(db_path, trigger="manual", source_ids=None) -> bool:
     """Start a scan in a background thread. False if one is already running."""
     if not _lock.acquire(blocking=False):
         return False
-    threading.Thread(target=_execute, args=(db_path, trigger), daemon=True).start()
+    threading.Thread(target=_execute, args=(db_path, trigger, source_ids), daemon=True).start()
     return True
 
 
