@@ -8,7 +8,7 @@ from . import console, db, fts, ocr, scanner, settings
 _lock = threading.Lock()
 _stop = threading.Event()
 _status = {"running": False, "current": None, "processed": 0, "ocr_done": 0, "skipped": 0,
-           "failed": 0, "left_cloud": 0, "waiting_for_tesseract": 0, "error": None,
+           "failed": 0, "left_cloud": 0, "retried": 0, "waiting_for_tesseract": 0, "error": None,
            "started_at": None, "finished_at": None, "stopping": False}
 
 
@@ -36,15 +36,19 @@ def store(conn, doc_id, expected_modified, name, status, note, text, has_layer) 
     return True
 
 
-def _process(conn, cfg, row) -> None:
+def _process(conn, cfg, row, deferred=None) -> None:
+    """OCR one document. A cloud file that fails is appended to `deferred` (if given) and stays
+    pending, so it gets one more try at the end of the run; without `deferred` it is marked failed."""
     doc_id, path, name = row["id"], row["path"], row["name"]
+    cloud = False
     try:
         if not os.path.isfile(path):
             store(conn, doc_id, row["modified_at"], name, "failed", "file not found", None, None)
             _status["failed"] += 1
             console.info("OCR", f"FAILED   {name}: file not found")
             return
-        if not cfg.download_placeholders and scanner.is_cloud_placeholder(os.stat(path)):
+        cloud = scanner.is_cloud_placeholder(os.stat(path))  # before opening: that may download it
+        if not cfg.download_placeholders and cloud:
             _status["left_cloud"] += 1  # stays pending until the file is available offline
             console.info("OCR", f"cloud    {name} (not available offline, left pending)")
             return
@@ -65,6 +69,11 @@ def _process(conn, cfg, row) -> None:
     except Exception as exc:  # one broken file must not stop the queue
         conn.rollback()
         note = f"{type(exc).__name__}: {exc}"
+        if deferred is not None and cloud:
+            deferred.append(row)  # still downloading? try again after the rest of the queue
+            _status["retried"] += 1
+            console.info("OCR", f"retry    {name}: {note} (cloud file, one more try at the end)")
+            return
         store(conn, doc_id, row["modified_at"], name, "failed", note, None, None)
         _status["failed"] += 1
         console.info("OCR", f"FAILED   {name}: {note}")
@@ -74,13 +83,14 @@ def _run(db_path) -> None:
     """Process pending documents. The caller must hold _lock; it is released here."""
     _stop.clear()
     _status.update(running=True, current=None, processed=0, ocr_done=0, skipped=0, failed=0,
-                   left_cloud=0, waiting_for_tesseract=0, error=None, started_at=_now(),
-                   finished_at=None, stopping=False)
+                   left_cloud=0, retried=0, waiting_for_tesseract=0, error=None,
+                   started_at=_now(), finished_at=None, stopping=False)
     try:
         conn = db.open_conn(db_path)
         try:
             cfg = ocr.load_config(conn)
             last_id = 0  # ascending cursor: each document is attempted once per run
+            deferred = []  # cloud files that failed once: second and last try at the back
             while not _stop.is_set():
                 row = conn.execute(
                     "SELECT d.id, d.path, d.name, d.modified_at FROM documents d "
@@ -90,8 +100,13 @@ def _run(db_path) -> None:
                     break
                 last_id = row["id"]
                 _status["current"] = row["name"]
-                _process(conn, cfg, row)
+                _process(conn, cfg, row, deferred)
                 _status["processed"] += 1
+            for row in deferred:
+                if _stop.is_set():
+                    break  # still pending: picked up by the next run
+                _status["current"] = row["name"]
+                _process(conn, cfg, row)
         finally:
             conn.close()
     except ocr.Stopped:

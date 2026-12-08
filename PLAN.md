@@ -19,6 +19,8 @@ A local, single-user, Windows-only document manager that indexes documents acros
 | OCR languages | DE, FR, EN. Skip files that already have a text layer. |
 | Text extraction vs. OCR | Two separate background queues. **Text queue** (automatic, no Tesseract): reads text stored in the file: PDF text layers, `.docx`, `.odt`, `.xlsx`, `.txt`, `.md`, `.csv`. **OCR queue** (Tesseract): only PDF pages without a text layer and image files. The OCR queue starts only after the text queue has finished, so a missing Tesseract never blocks text extraction. |
 | OCR trigger | Automatic after each scan for PDFs (setting `ocr.auto_extensions`, default `.pdf`). Images and everything else: only on demand via "OCR selected". Cloud placeholders follow `ocr.download_placeholders` in both queues. |
+| Cloud file retry | A cloud placeholder (OneDrive / Drive) that fails in either queue is not marked failed at once: it stays pending and is tried one more time at the end of the same run. If it fails again it is marked failed with the real error. Other files, and "file not found", fail immediately. Workers report a `retried` counter. |
+| Lock files | Office lock files (`~$...`) are ignored by the scan. |
 | Not supported | Legacy binary `.doc` / `.xls` (no text extraction). |
 | Scope | Single user, no login, Windows only, Python 3.14. |
 | Out of scope | Delete, move, export operations on files. |

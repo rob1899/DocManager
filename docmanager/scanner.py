@@ -11,6 +11,7 @@ from . import autotags, console, filetypes, fts, settings
 _PLACEHOLDER = 0x400000 | 0x40000 | 0x1000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
 
 
+LOCK_PREFIX = "~$"  # Word / Excel / LibreOffice owner files, ignored by the scan
 COMMIT_EVERY = 100  # new files per commit; deletions are only decided after the full walk
 ON_DEMAND_NOTE = filetypes.ON_DEMAND_NOTE
 
@@ -68,6 +69,8 @@ def _walk(root: Path, extensions):
     exts = {e.lower() for e in extensions}
     for dirpath, _dirs, files in os.walk(root, onerror=_raise):
         for fname in files:
+            if fname.startswith(LOCK_PREFIX):
+                continue  # Office lock file of an open document: a few bytes, never real content
             if Path(fname).suffix.lower() in exts:
                 yield Path(dirpath) / fname
 

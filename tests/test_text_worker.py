@@ -140,3 +140,50 @@ def test_v5_migration_backfills_text_queue(tmp_path):
     assert r["d.docx"]["ocr_note"] == filetypes.NO_OCR_NOTE  # relabelled
     assert r["c.png"]["ocr_note"] == filetypes.ON_DEMAND_NOTE  # images keep "on demand"
     assert r["f.pdf"]["ocr_status"] == "pending"
+
+
+def test_office_lock_files_are_not_scanned(indexed):
+    path, conn = indexed
+    (source_root(conn) / "~$letter.docx").write_bytes(b"x" * 162)
+    scanner.scan_local_source(conn, 1)
+    assert "~$letter.docx" not in rows(conn)
+
+
+def test_cloud_file_gets_one_retry_at_the_back_then_fails(indexed, monkeypatch):
+    path, conn = indexed
+    calls = []
+    real = text_worker.extract.extract_text_only
+
+    def flaky(p, cfg, stop):
+        calls.append(p.rsplit("\\", 1)[-1])
+        if p.endswith(("letter.docx", "notes.txt")):
+            raise RuntimeError("still downloading")
+        return real(p, cfg, stop)
+
+    monkeypatch.setattr(text_worker.extract, "extract_text_only", flaky)
+    monkeypatch.setattr(text_worker.scanner, "is_cloud_placeholder", lambda st: True)
+    text_worker.start(path, wait=True, then_ocr=False)
+    r = rows(conn)
+    assert calls.count("letter.docx") == 2 and calls.count("notes.txt") == 2  # once more, at the end
+    assert calls[-2:] == ["letter.docx", "notes.txt"] or calls[-2:] == ["notes.txt", "letter.docx"]
+    assert r["letter.docx"]["text_status"] == "failed" and r["notes.txt"]["text_status"] == "failed"
+    assert r["text.pdf"]["text_status"] == "done"
+    assert text_worker.get_status()["retried"] == 2 and text_worker.get_status()["failed"] == 2
+
+
+def test_cloud_file_that_works_on_the_retry_succeeds(indexed, monkeypatch):
+    path, conn = indexed
+    real = text_worker.extract.extract_text_only
+    seen = []
+
+    def once(p, cfg, stop):
+        if p.endswith("notes.txt") and not seen:
+            seen.append(1)
+            raise OSError(22, "Invalid argument")
+        return real(p, cfg, stop)
+
+    monkeypatch.setattr(text_worker.extract, "extract_text_only", once)
+    monkeypatch.setattr(text_worker.scanner, "is_cloud_placeholder", lambda st: True)
+    text_worker.start(path, wait=True, then_ocr=False)
+    assert rows(conn)["notes.txt"]["text_status"] == "done"
+    assert text_worker.get_status()["failed"] == 0
